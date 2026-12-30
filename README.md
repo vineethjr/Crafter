@@ -2,7 +2,29 @@
 
 A Windows video assistant for short edits. Speak or type one command at a time. This is an experimental build. Keep a copy of active compositions before using native mode.
 
-## Run
+## Download the 0.2 beta
+
+[Windows setup and Android APK](https://github.com/vineethjr/Crafter/releases/tag/v0.2.0)
+
+**Windows 64-bit** — Install Python 3.11–3.13 with Tk and FFmpeg including ffprobe on PATH first. CrafterSetup.exe is unsigned. It checks for existing dependencies and offers to install missing Python packages into an isolated environment. Open Crafter from Start. Remove the shortcut and %LOCALAPPDATA%/Crafter to uninstall, including saved settings.
+
+**Android 10+** — Crafter.apk is a signed standalone Android build. There is no iOS build. Tap + next to an installed editor to add it as a sharing destination. Tap Added to disconnect. The system share menu provides additional destinations. No accessibility service, background monitoring or unrestricted app inventory. Some editors accept only manual imports.
+
+## Your first reference edit
+
+1. Choose a short example video you are allowed to use. Add your own footage separately. Reference video and audio are never inserted into your project.
+2. On Windows use My editors to connect a detected application or browse for an executable. Keep Crafter open. Select Reference, Add clip and Match style. Try saying “make it like my reference”. Crafter samples the first 90 seconds at four frames per second. It estimates shot changes, matches the frame shape, applies bounded colour adjustments and scores candidate sections by exposure, movement and contrast. Multiple inputs can alter timing. Shots are kept within the available footage. Check the crop and audio before publishing.
+3. Click Preview, then Save MP4 for sharing. Save session stores one local set of edits and paths. Resume session needs the original media files. Clear timeline starts another project.
+4. Android handles one source at a time. Select Add video and Reference, tap Match pace, then Export MP4. It estimates scene changes from the first minute of the reference and spreads excerpts across the original. It preserves the original resolution and colour. It does not grade or crop. Cuts start on earlier keyframes and may fail with widely spaced keyframes or unsupported codecs. Try a standard H.264/AAC MP4. Exports appear under Movies/Crafter. Tap Play to review and Send to hand off a copy.
+5. Tap Speak on Android for each instruction. Try “keep last 5 seconds”, “trim to 10 seconds”, “match reference”, “export”, “play”, “share” and “reset”. Each new selection starts from the original clip. Android's speech provider may process voice online. No footage is uploaded by Crafter. Android sessions are temporary.
+
+These are heuristic editing tools. They do not infer story meaning or control an arbitrary third-party app. Review every export. The APK has been compiled and signature-checked but needs physical-device testing. Windows tests cover local media processing and the picker. Live speech and native editor integrations still require real-world testing.
+
+## Build from source
+
+Run build-windows.ps1 with the .NET Framework 4.x C# compiler. The setup executable accepts --check to extract in a temporary directory and test startup without installing shortcuts. For Android use JDK 17, Android platform 35 and build-tools 35.0.0. Set ANDROID_HOME, CRAFTER_KEYSTORE (your own single-key signing store) and CRAFTER_STORE_PASS, then run build-android.ps1. Keep keys outside this repository. Different signing keys cannot update each other.
+
+## Windows source setup
 
 Use 64-bit Python 3.11–3.13 with Tk and put FFmpeg and FFprobe on PATH. Use a build with libx264 and drawtext. In PowerShell from this folder run
 
@@ -10,9 +32,9 @@ Use 64-bit Python 3.11–3.13 with Tk and put FFmpeg and FFprobe on PATH. Use a 
     .\.venv\Scripts\python -m pip install -r requirements.txt
     .\Crafter.cmd
 
-Minimize the panel to keep watching. Closing exits and discards the in-memory timeline. To run at sign-in, place a shortcut to Crafter.cmd in the Windows Startup folder. Run only one instance.
+Minimize the panel to keep watching. Save session before closing to retain edits. To run at sign-in, place a shortcut to Crafter.cmd in the Windows Startup folder. Run only one instance.
 
-Crafter checks foreground process names locally. The first time a supported process comes forward it asks “Do you need me to assist?” Yes activates the default microphone. Whisper base downloads on first use unless cached. Speech runs locally in memory. Stop voice before private conversations or playback. Recognition can trigger edits accidentally. Use short phrases in English and wait for Listening between commands. The mic pauses during transcription. Typed commands also work without Whisper.
+Crafter checks foreground process names locally. The first time a connected process comes forward it asks “Do you need me to assist?” Yes activates the default microphone. Whisper base downloads on first use unless cached. Speech runs locally in memory. Stop voice before private conversations or playback. Recognition can trigger edits accidentally. Use short phrases in English and wait for Listening between commands. The mic pauses during transcription. Typed commands also work without Whisper.
 
 ## First edit
 

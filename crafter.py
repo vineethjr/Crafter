@@ -1,5 +1,6 @@
 import os,copy,queue,threading,uuid,sys
 from pathlib import Path
+import studio,subprocess
 import tkinter as tk
 from tkinter import filedialog as files,messagebox as box
 from engine import Edit,parse,probe
@@ -16,8 +17,11 @@ class App:
         self.r=r
         r.title('Crafter   /   Video assistant')
         r.configure(bg=BG,padx=20,pady=16)
-        r.geometry('510x585')
-        r.minsize(480,540)
+        r.geometry('560x730')
+        self.settings=studio.load()
+        self.apps=studio.catalogue(self.settings)
+        self.ref=None
+        r.minsize(555,665)
         r.option_add('*Font','{Segoe UI} 10')
         self.edit=Edit()
         self.history=[]
@@ -40,7 +44,13 @@ class App:
         top=row()
         tk.Label(top,text='crafter',font=('Segoe UI',23,'bold'),fg=LIME,bg=BG).pack(side='left',padx=(0,24))
         self.toggle=button(top,'Start voice',self.voice,True)
+        button(top,'My editors',self.picker)
         button(top,'Minimize',r.iconify)
+        guide=row()
+        button(guide,'1   Reference',lambda:self.command('reference'))
+        button(guide,'2   Match style',lambda:self.command('match reference'),True)
+        button(guide,'3   Preview',lambda:self.command('preview'))
+        button(guide,'Save MP4',lambda:self.command('save mp4'))
         tk.Label(r,textvariable=self.status,bg=BG,fg='#acc3dd',anchor='w').pack(fill='x')
         self.check=tk.Checkbutton(r,text='Direct After Effects commands',variable=self.native,
                      bg=BG,fg=INK,selectcolor=PANEL,activebackground=BG,activeforeground=INK)
@@ -49,6 +59,10 @@ class App:
         bar=row()
         for name,cmd in [('Add clip','add clip'),('Insert','insert'),('Music','add music'),('Undo','undo'),('Review','review')]:
             button(bar,name,lambda s=cmd:self.command(s))
+        projects=row()
+        button(projects,'Save session',lambda:self.session(False))
+        button(projects,'Resume session',lambda:self.session(True))
+        button(projects,'Clear timeline',self.clear)
         self.line=tk.Canvas(r,height=60,bg=PANEL,highlightthickness=0)
         self.line.pack(fill='x',pady=6)
         self.line.bind('<Configure>',lambda e:self.draw())
@@ -68,6 +82,91 @@ class App:
         r.protocol('WM_DELETE_WINDOW',self.close)
         self.poll()
         r.after(750,self.watch)
+        if '--watch' not in sys.argv and '--test' not in sys.argv: r.after(250,self.picker)
+
+    def picker(self):
+        if getattr(self,'panel',None) and self.panel.winfo_exists():
+            self.panel.lift()
+            return
+        p=self.panel=tk.Toplevel(self.r)
+        p.title('Crafter  /  My editors')
+        p.configure(bg=BG,padx=22,pady=20)
+        p.transient(self.r)
+        def label(parent,text,size,color=INK):
+            tk.Label(parent,text=text,fg=color,bg=BG,font=('Segoe UI',size),justify='left').pack(anchor='w',pady=3)
+        def action(parent,text,fn,hot=False):
+            tk.Button(parent,text=text,command=fn,bg=LIME if hot else PANEL,fg=BG if hot else INK,
+                      relief='flat',padx=12,pady=6,cursor='hand2').pack(side='right',padx=4)
+        label(p,'MY EDITORS    /    WINDOWS',9,LIME)
+        label(p,'Where do you edit?',20)
+        label(p,'Press + to get a voice prompt when that editor opens.\nKeep Crafter running. You can disconnect at any time.',10,'#acc3dd')
+        body=tk.Frame(p,bg=BG)
+        body.pack(fill='x',pady=14)
+        def toggle(path):
+            connected=self.settings.setdefault('connected',[])
+            if path in connected:
+                connected.remove(path)
+                if self.editor and self.editor[2].lower()==path.lower():
+                    self.stop()
+                    self.native.set(False)
+                    self.check.config(state='disabled')
+                    self.editor=None
+            else: connected.append(path)
+            studio.save(self.settings)
+            self.seen.clear()
+            refresh()
+        def browse():
+            path=files.askopenfilename(parent=p,filetypes=[('Editor executable','*.exe')])
+            if path:
+                path=str(Path(path))
+                self.settings.setdefault('custom',[]).append(path)
+                studio.save(self.settings)
+                self.apps=studio.catalogue(self.settings)
+                refresh()
+        def refresh():
+            for child in body.winfo_children(): child.destroy()
+            if not self.apps: label(body,'No known editors found. Browse for your editor below.',10)
+            for path,name in self.apps.items():
+                row=tk.Frame(body,bg=BG)
+                row.pack(fill='x',pady=5)
+                linked=path in self.settings.get('connected',[])
+                action(row,'Connected  −' if linked else '＋',lambda path=path:toggle(path),not linked)
+                action(row,'Open',lambda path=path:launch(path))
+                label(row,name,12)
+                label(row,{'After Effects':'Direct controls • experimental','DaVinci Resolve':'Import shot and send cuts'}.get(name,'Independent timeline'),9,'#acc3dd')
+        def launch(path):
+            if not Path(path).is_file(): return box.showerror('Editor unavailable','Locate the executable again.')
+            subprocess.Popen([path])
+            p.destroy()
+        refresh()
+        foot=tk.Frame(p,bg=BG)
+        foot.pack(fill='x')
+        action(foot,'Continue to studio',p.destroy,True)
+        action(foot,'Browse for editor',browse)
+
+
+    def clear(self):
+        if self.busy: return
+        if self.edit.clips and box.askyesno('New timeline','Clear the current timeline? You can undo this.'):
+            self.history=(self.history+[self.edit])[-40:]
+            self.edit=Edit()
+            self.draw()
+
+    def session(self,restore):
+        if self.busy: return
+        try:
+            if restore:
+                edit,ref=studio.resume()
+                self.history=(self.history+[self.edit])[-40:]
+                self.edit,self.ref=edit,ref
+                self.draw()
+                self.say('Session restored. Undo returns to the previous timeline.')
+            else:
+                if not self.edit.clips: return self.say('Add a clip before saving.')
+                if studio.SESSION.exists() and not box.askyesno('Save session','Replace the previously saved session?'): return
+                studio.remember(self.edit,self.ref)
+                self.say('Session saved locally. Keep your original files in place.')
+        except Exception as ex: self.say(ex)
 
     def say(self,msg):
         self.log.config(state='normal')
@@ -99,7 +198,8 @@ class App:
                 break
 
     def watch(self):
-        active=foreground()
+        active=foreground(self.apps)
+        if active and active[2].lower() not in [p.lower() for p in self.settings.get('connected',[])]: active=None
         if self.editor and self.mic and active is None and self.r.state()=='iconic':
             self.stop()
         if active and active[0] not in self.seen and not self.busy:
@@ -108,12 +208,13 @@ class App:
             self.stop()
             self.editor=active
             ae=name=='After Effects'
-            self.native.set(ae)
+            self.native.set(False)
             self.check.config(state='normal' if ae else 'disabled')
             self.r.deiconify()
             self.r.lift()
             mode='Direct composition mode' if ae else 'Crafter timeline'
             if box.askyesno('Crafter  /  '+name,'Do you need me to assist?\n\n'+mode+' • Yes starts local microphone input.',parent=self.r):
+                self.native.set(ae)
                 self.say(name+'  /  '+mode)
                 self.voice()
             else: self.r.iconify()
@@ -173,7 +274,17 @@ class App:
         self.say('› '+s)
         try:
             if self.busy: return self.say('Wait for the current operation.')
-            op,x=(s,None) if s in ('resolve in','send cuts') else parse(s)
+            if s=='save mp4': op,x='mp4',None
+            elif s in ('resolve in','send cuts'): op,x=s,None
+            else: op,x=parse(s)
+            if self.native.get() and op in ('open','insert','reference','match','preview','mp4','generate'):
+                if not box.askyesno('Switch to studio','Use the independent Crafter timeline for this command?'): return
+                self.native.set(False)
+            if op=='reference':
+                x=files.askopenfilename(title='Choose a reference video • analysed locally')
+                if not x: return
+            if op=='match' and not self.ref: return self.say('Choose a reference first. Then add your footage and match style.')
+
             if op=='stop': return self.stop()
             if op=='list': return self.say('Crafter overlays   ✦ Stars   /   Vignette   /   Remove overlay')
             if op=='music':
@@ -193,6 +304,9 @@ class App:
             if op=='undo':
                 if self.history: self.edit=self.history.pop()
                 return self.draw()
+            if op=='mp4':
+                x=files.asksaveasfilename(title='Shareable H.264 + AAC',defaultextension='.mp4',filetypes=[('Video','*.mp4')])
+                if not x: return
             if op=='export':
                 x=files.asksaveasfilename(title='Lossless H.264 + PCM • choose a new filename',defaultextension='.mkv',filetypes=[('Matroska','*.mkv')])
                 if not x: return
@@ -200,6 +314,7 @@ class App:
             if op=='generate':
                 x=s
                 if not x: return
+            if op in ('preview','export','mp4'): self.stop()
             self.busy=True
             self.say('Working  /  '+op)
             threading.Thread(target=self.work,args=(op,x),daemon=True).start()
@@ -209,9 +324,15 @@ class App:
         e=copy.deepcopy(self.edit)
         new=None
         try:
-            if op=='review': msg=e.review()
+            if op=='reference':
+                self.ref=studio.reference(x)
+                msg=f"Reference  /  {self.ref['duration']:.1f}s • {len(self.ref['shots'])} estimated shots. Add footage and say ‘match reference’."
+            elif op=='match':
+                msg=studio.rough(e,self.ref)
+                new=e
+            elif op=='review': msg=e.review()
             elif op=='send cuts': msg=send_to_resolve(e)
-            elif op in ('preview','export'):
+            elif op in ('preview','export','mp4'):
                 if op=='preview':
                     import tempfile
                     x=Path(tempfile.gettempdir())/('Crafter-'+uuid.uuid4().hex+'.mp4')

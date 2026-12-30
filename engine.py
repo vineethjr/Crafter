@@ -46,6 +46,11 @@ def parse(raw):
         raise ValueError('Skipped negative command.')
     for i,word in enumerate('zero one two three four five six seven eight nine ten eleven twelve'.split()+['sixteen','twenty','thirty','ninth','tenth']):
         s = re.sub(r'\b'+word+r'\b',str(i if i<13 else [16,20,30,9,10][i-13]),s)
+    if 'reference' in s:
+        return ('match' if re.search('match|like|apply|use|copy|follow|style',s) else 'reference'),None
+    if 'vertical' in s or 'portrait' in s: return 'ratio',9/16
+    if 'landscape' in s or 'horizontal' in s: return 'ratio',16/9
+    if 'square' in s: return 'ratio',1
     if 'generate' in s: return 'generate',raw
     if 'beat' in s: return 'beats',None
     if 'song' in s or 'music' in s or 'add audio' in s: return 'music',None
@@ -85,6 +90,7 @@ class Edit:
     overlay: str = ''
     title: str = ''
     music: str = ''
+    look: tuple = ()
     grade: bool = False
     fades: bool = False
     cursor: int = 0
@@ -160,6 +166,7 @@ class Edit:
         ratio=self.ratio or first.width/first.height
         h=min(first.height,round(first.width/ratio))
         if preview: h=min(h,540)
+        if len(self.clips)>48: raise ValueError('Export up to 48 shots per batch.')
         w,h=max(2,round(h*ratio/2)*2),max(2,h//2*2)
         fps=min(first.fps,30) if preview else first.fps
         args=['ffmpeg','-v','error','-nostdin','-n']
@@ -179,6 +186,9 @@ class Edit:
         n=len(self.clips)
         graph.append(links+f'concat=n={n}:v=1:a=1[video][sound]')
         effects=['null']
+        if self.look:
+            b,c,s=self.look
+            effects.append(f'eq=brightness={b}:contrast={c}:saturation={s}')
         if self.grade: effects.append('eq=contrast=1.07:saturation=1.15:brightness=0.015')
         if self.overlay=='vignette': effects.append('vignette')
         if self.overlay=='stars':
@@ -200,7 +210,7 @@ class Edit:
                 shutil.copy(Path(os.environ['WINDIR'])/'Fonts/arial.ttf',Path(tmp)/'font.ttf')
                 (Path(tmp)/'title.txt').write_text(self.title,encoding='utf8')
             run(*args,'-filter_complex',';'.join(graph),'-map','[v]','-map','[a]','-c:v','libx264',
-                '-preset','ultrafast' if preview else 'medium','-crf','25' if preview else '0',
-                '-c:a','aac' if preview else 'pcm_s24le','-t',str(self.duration),str(out),cwd=tmp)
+                '-preset','ultrafast' if preview else 'medium','-crf','25' if preview else ('16' if out.suffix.lower()=='.mp4' else '0'),
+                '-c:a','aac' if preview or out.suffix.lower()=='.mp4' else 'pcm_s24le','-t',str(self.duration),str(out),cwd=tmp)
         return out
 

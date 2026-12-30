@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.vineethjr.crafter" android:versionCode="2" android:versionName="0.2.0">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <queries>
+    <intent><action android:name="android.intent.action.EDIT"/><data android:mimeType="video/*"/></intent>
+    <intent><action android:name="android.intent.action.SEND"/><data android:mimeType="video/*"/></intent>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
+    <package android:name="com.lemon.lvoverseas"/>
+    <package android:name="com.frontrow.vlog"/>
+    <package android:name="com.camerasideas.instashot"/>
+    <package android:name="com.nexstreaming.app.kinemasterfree"/>
+    <package android:name="com.alightcreative.motion"/>
+    <package android:name="com.wondershare.filmorago"/>
+    <package android:name="com.adobe.premiererush.videoeditor"/>
+    <package android:name="com.google.android.apps.photos"/>
+  </queries>
+  <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Crafter" android:allowBackup="false" android:icon="@drawable/crafter_icon">
+    <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

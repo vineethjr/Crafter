@@ -6,3 +6,10 @@ __pycache__/
 *.wav
 *.mp3
 .env
+*.apk
+*.idsig
+*.exe
+*.p12
+*.jks
+*.keystore
+*.dat

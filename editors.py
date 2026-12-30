@@ -7,7 +7,7 @@ EDITORS={'resolve.exe':'DaVinci Resolve','afterfx.exe':'After Effects','adobe pr
          'photoshop.exe':'Photoshop','vegas200.exe':'VEGAS Pro','fusion.exe':'Fusion'}
 
 
-def foreground():
+def foreground(apps=None):
     user=ctypes.windll.user32
     k=ctypes.windll.kernel32
     pid=ctypes.c_ulong()
@@ -21,6 +21,9 @@ def foreground():
         size=ctypes.c_ulong(2048)
         if k.QueryFullProcessImageNameW(handle,0,name,ctypes.byref(size)):
             key=Path(name.value).name.lower()
+            if apps:
+                for path,label in apps.items():
+                    if path.lower()==name.value.lower(): return pid.value,label,name.value
             if key in EDITORS: return pid.value,EDITORS[key],name.value
     finally: k.CloseHandle(handle)
 
