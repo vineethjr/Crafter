@@ -26,6 +26,13 @@ class StudioTests(unittest.TestCase):
                 recovered,profile2=studio.resume()
                 self.assertEqual(profile,profile2)
                 self.assertEqual(recovered.clips,e.clips)
+            from editors import timeline_xml
+            import xml.etree.ElementTree as xml
+            timeline_xml(e,p/'cuts.xml')
+            tree=xml.parse(p/'cuts.xml')
+            self.assertEqual([int(n.text) for n in tree.findall('.//clipitem/end')],[60,120])
+            self.assertEqual(tree.findtext('.//pathurl'),src.resolve().as_uri())
+            with self.assertRaises(FileExistsError): timeline_xml(e,p/'cuts.xml')
             result=probe(e.render(p/'share.mp4'))
             self.assertAlmostEqual(result.length,4,delta=.08)
             self.assertAlmostEqual(result.width/result.height,9/16,delta=.01)

@@ -27,7 +27,9 @@ def catalogue(settings):
     for base in roots:
         for pattern in ['Blackmagic Design/DaVinci Resolve/Resolve.exe','Adobe/Adobe After Effects*/Support Files/AfterFX.exe',
                         'Adobe/Adobe Premiere Pro*/Adobe Premiere Pro.exe','Adobe/Adobe Photoshop*/Photoshop.exe',
-                        'CapCut/Apps/CapCut.exe','Blender Foundation/Blender*/blender.exe','Shotcut/shotcut.exe',
+                        'CapCut/Apps/CapCut.exe','CapCut/Apps/*/CapCut.exe','Programs/CapCut/CapCut.exe',
+                        'Programs/VN/VN.exe','VN/VN.exe','Programs/InShot/InShot.exe','Adobe/Adobe Premiere */Adobe Premiere.exe',
+                        'Programs/Alight Motion/Alight Motion.exe','Blender Foundation/Blender*/blender.exe','Shotcut/shotcut.exe',
                         'kdenlive/bin/kdenlive.exe','OpenShot Video Editor/openshot-qt.exe',
                         'Wondershare/*/Wondershare Filmora.exe','VEGAS/VEGAS Pro*/vegas*.exe']:
             paths.update(str(p) for p in base.glob(pattern))

@@ -1,5 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.vineethjr.crafter" android:versionCode="2" android:versionName="0.2.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.vineethjr.crafter" android:versionCode="3" android:versionName="0.3.0">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <queries>
     <intent><action android:name="android.intent.action.EDIT"/><data android:mimeType="video/*"/></intent>
     <intent><action android:name="android.intent.action.SEND"/><data android:mimeType="video/*"/></intent>
@@ -14,7 +18,10 @@
     <package android:name="com.google.android.apps.photos"/>
   </queries>
   <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Crafter" android:allowBackup="false" android:icon="@drawable/crafter_icon">
-    <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+    <service android:name=".MainActivity$EditorWatch" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local editor launch reminders for connected video editors. Visible stop action."/>
+    </service>
+    <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
   </application>

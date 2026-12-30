@@ -26,6 +26,7 @@ class App:
         self.edit=Edit()
         self.history=[]
         self.seen={}
+        self.prompt=None
         self.editor=None
         self.mic=None
         self.busy=False
@@ -63,6 +64,7 @@ class App:
         button(projects,'Save session',lambda:self.session(False))
         button(projects,'Resume session',lambda:self.session(True))
         button(projects,'Clear timeline',self.clear)
+        button(projects,'Cuts XML',lambda:self.command('export xml'))
         self.line=tk.Canvas(r,height=60,bg=PANEL,highlightthickness=0)
         self.line.pack(fill='x',pady=6)
         self.line.bind('<Configure>',lambda e:self.draw())
@@ -100,18 +102,31 @@ class App:
         label(p,'MY EDITORS    /    WINDOWS',9,LIME)
         label(p,'Where do you edit?',20)
         label(p,'Press + to get a voice prompt when that editor opens.\nKeep Crafter running. You can disconnect at any time.',10,'#acc3dd')
+        auto=tk.BooleanVar(value=self.settings.get('auto',True))
+        def set_auto():
+            self.settings['auto']=auto.get()
+            studio.save(self.settings)
+            self.seen.clear()
+        tk.Checkbutton(p,text='Also prompt for recognized video editors without +',variable=auto,
+                       bg=BG,fg=INK,selectcolor=PANEL,command=set_auto).pack(anchor='w')
         body=tk.Frame(p,bg=BG)
         body.pack(fill='x',pady=14)
         def toggle(path):
             connected=self.settings.setdefault('connected',[])
             if path in connected:
                 connected.remove(path)
+                self.settings.setdefault('muted',[]).append(path)
                 if self.editor and self.editor[2].lower()==path.lower():
+                    if self.prompt:
+                        self.prompt.destroy()
+                        self.prompt=None
                     self.stop()
                     self.native.set(False)
                     self.check.config(state='disabled')
                     self.editor=None
-            else: connected.append(path)
+            else:
+                connected.append(path)
+                self.settings['muted']=[x for x in self.settings.get('muted',[]) if x.lower()!=path.lower()]
             studio.save(self.settings)
             self.seen.clear()
             refresh()
@@ -136,7 +151,12 @@ class App:
                 label(row,{'After Effects':'Direct controls • experimental','DaVinci Resolve':'Import shot and send cuts'}.get(name,'Independent timeline'),9,'#acc3dd')
         def launch(path):
             if not Path(path).is_file(): return box.showerror('Editor unavailable','Locate the executable again.')
-            subprocess.Popen([path])
+            try:
+                os.startfile(path)
+            except OSError as ex:
+                self.say(f'Windows could not launch {Path(path).name}: {ex}. Try opening it from Start with Crafter running.')
+                p.destroy()
+                return
             p.destroy()
         refresh()
         foot=tk.Frame(p,bg=BG)
@@ -197,28 +217,70 @@ class App:
                 self.draw()
                 break
 
+    def eligible(self,active):
+        if not active: return False
+        _,name,path=active
+        def contains(key):
+            return any(path.casefold()==v.casefold() for v in self.settings.get(key,[]))
+        if contains('muted'): return False
+        if contains('connected'): return True
+        from editors import EDITORS
+        return bool(self.settings.get('auto',True) and name!='Photoshop'
+                    and Path(path).name.lower() in EDITORS)
+
     def watch(self):
-        active=foreground(self.apps)
-        if active and active[2].lower() not in [p.lower() for p in self.settings.get('connected',[])]: active=None
-        if self.editor and self.mic and active is None and self.r.state()=='iconic':
-            self.stop()
-        if active and active[0] not in self.seen and not self.busy:
+        try:
+            active=foreground(self.apps)
+            if self.mic and self.editor and not active and self.r.focus_displayof() is None:
+                self.stop()
+            if not self.eligible(active) or self.busy or self.prompt is not None: return
             pid,name,path=active
-            self.seen[pid]=name
-            self.stop()
-            self.editor=active
-            ae=name=='After Effects'
-            self.native.set(False)
-            self.check.config(state='normal' if ae else 'disabled')
+            if self.seen.get(pid)==path: return
+            self.seen[pid]=path
+            if len(self.seen)>256: self.seen.pop(next(iter(self.seen)))
+            self.ask_editor(active)
+        finally:
+            self.r.after(550,self.watch)
+
+    def ask_editor(self,active):
+        self.stop()
+        pid,name,path=active
+        self.editor=active
+        ae=name=='After Effects'
+        self.native.set(False)
+        self.check.config(state='normal' if ae else 'disabled')
+        p=self.prompt=tk.Toplevel(self.r)
+        p.title('Crafter / '+name)
+        p.configure(bg=BG,padx=20,pady=16)
+        p.resizable(False,False)
+        p.attributes('-topmost',True)
+        mode='Active composition' if ae else ('Shot import and cuts' if name=='DaVinci Resolve' else 'Independent Crafter timeline')
+        tk.Label(p,text='CRAFTER    /    '+name,fg=LIME,bg=BG,font=('Segoe UI',10,'bold')).pack(anchor='w')
+        tk.Label(p,text='Do you need me to assist?',fg=INK,bg=BG,font=('Segoe UI',16,'bold')).pack(anchor='w',pady=8)
+        tk.Label(p,text=mode,fg='#acc3dd',bg=BG).pack(anchor='w')
+        buttons=tk.Frame(p,bg=BG)
+        buttons.pack(anchor='w',pady=(14,0))
+        def answer(choice):
+            if self.prompt!=p: return
+            self.prompt=None
+            p.destroy()
+            if choice=='Skip': return
+            if getattr(self,'panel',None) and self.panel.winfo_exists(): self.panel.destroy()
             self.r.deiconify()
             self.r.lift()
-            mode='Direct composition mode' if ae else 'Crafter timeline'
-            if box.askyesno('Crafter  /  '+name,'Do you need me to assist?\n\n'+mode+' • Yes starts local microphone input.',parent=self.r):
-                self.native.set(ae)
-                self.say(name+'  /  '+mode)
-                self.voice()
-            else: self.r.iconify()
-        self.r.after(850,self.watch)
+            self.native.set(ae)
+            self.say(name+' / '+mode)
+            if choice=='Yes, start voice': self.voice()
+        for label in ('Yes, start voice','Type instead','Skip'):
+            hot=label.startswith('Yes')
+            tk.Button(buttons,text=label,command=lambda v=label:answer(v),bg=LIME if hot else PANEL,
+                      fg=BG if hot else INK,padx=9,pady=6,relief='flat').pack(side='left',padx=3)
+        p.protocol('WM_DELETE_WINDOW',lambda:answer('Skip'))
+        p.bind('<Escape>',lambda e:answer('Skip'))
+        p.update_idletasks()
+        p.geometry('+%d+%d'%(max(0,p.winfo_screenwidth()-p.winfo_reqwidth()-35),55))
+        p.lift()
+        p.after(30000,lambda:answer('Skip'))
 
     def stop(self):
         if self.mic: self.mic.set()
@@ -274,10 +336,14 @@ class App:
         self.say('› '+s)
         try:
             if self.busy: return self.say('Wait for the current operation.')
-            if s=='save mp4': op,x='mp4',None
+            if s.lower().strip(' .') in ('export xml','export cuts','premiere xml','export for premiere'):
+                op='xml'
+                x=files.asksaveasfilename(title='Video cuts only • FCP 7 XML',defaultextension='.xml',filetypes=[('Timeline','*.xml')])
+                if not x: return
+            elif s=='save mp4': op,x='mp4',None
             elif s in ('resolve in','send cuts'): op,x=s,None
             else: op,x=parse(s)
-            if self.native.get() and op in ('open','insert','reference','match','preview','mp4','generate'):
+            if self.native.get() and op in ('xml','open','insert','reference','match','preview','mp4','generate'):
                 if not box.askyesno('Switch to studio','Use the independent Crafter timeline for this command?'): return
                 self.native.set(False)
             if op=='reference':
@@ -324,7 +390,10 @@ class App:
         e=copy.deepcopy(self.edit)
         new=None
         try:
-            if op=='reference':
+            if op=='xml':
+                from editors import timeline_xml
+                msg=timeline_xml(e,x)
+            elif op=='reference':
                 self.ref=studio.reference(x)
                 msg=f"Reference  /  {self.ref['duration']:.1f}s • {len(self.ref['shots'])} estimated shots. Add footage and say ‘match reference’."
             elif op=='match':

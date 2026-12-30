@@ -1,6 +1,8 @@
 package io.github.vineethjr.crafter;
 
 import android.app.*;
+import android.app.usage.*;
+import android.provider.Settings;
 import android.os.*;
 import android.content.*;
 import android.content.pm.*;
@@ -85,11 +87,112 @@ public class MainActivity extends Activity {
         button(tools,"Export MP4",true,()->doCommand("export"));
         button(tools,"Play",false,()->play());
         label(page,"02    YOUR EDITORS",12,muted);
-        label(page,"Tap + to add a destination. Export first, then send a copy to your editor.",14,Color.WHITE);
+        label(page,"Tap + for sharing and optional editor alerts. Start alerts to see a notification when you open a connected app.",14,Color.WHITE);
+        LinearLayout alerts=row(page);
+        button(alerts,"Start alerts",true,this::enableAlerts);
+        button(alerts,"Stop alerts",false,()->{stopService(new Intent(this,EditorWatch.class));note("Editor alerts off.");});
         apps=layout(1);page.addView(apps,-1,-2);discover();
         button(row(page),"Share with another app",false,()->send(null));
         label(page,"Local video processing  •  MP4 keyframe cuts\nSpeech uses your phone’s recognition provider, which may use a network. Reference audio stays out of your export.",12,muted);
     }
+    static boolean allowed(Context c){
+        AppOpsManager ops=c.getSystemService(AppOpsManager.class);
+        return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
+    }
+    void enableAlerts(){
+        boolean any=false;
+        for(String pkg:names.keySet())if(prefs.getBoolean(pkg,false))any=true;
+        if(!any){note("Tap + next to at least one editor first.");return;}
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},20);return;
+        }
+        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){
+            note("Enable notifications in Android settings, then try again.");return;
+        }
+        if(!allowed(this)){
+            new AlertDialog.Builder(this).setTitle("Allow editor launch alerts?")
+                .setMessage("Usage access lets Crafter see which apps open. While alerts are on, Crafter checks recent launches locally for your selected editors. It stores no usage history. No microphone or screen access is used. Grant access only if you want this. Return and tap Start alerts again.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Usage settings",(dialog,which)->{
+                    try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+                    catch(ActivityNotFoundException e){try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(Exception ex){note("Usage settings unavailable.");}}
+                }).show();
+            return;
+        }
+        startForegroundService(new Intent(this,EditorWatch.class));
+        note("Alerts started. Open a connected editor. Tap the notification to return here and choose Speak.");
+    }
+    public void onRequestPermissionsResult(int id,String[] perms,int[] grants){
+        super.onRequestPermissionsResult(id,perms,grants);
+        if(id==20 && grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED)enableAlerts();
+        else if(id==20)note("Alerts need notifications. Editing still works without them.");
+    }
+    @Override protected void onResume(){super.onResume();if(apps!=null)discover();}
+
+    public static class EditorWatch extends Service {
+        static final String RUN="crafter_watch", ASK="crafter_prompts";
+        NotificationManager manager;
+        Handler handler;
+        SharedPreferences selected;
+        long since,lastPrompt;
+        String current="",prompted="";
+        PendingIntent open;
+        public IBinder onBind(Intent intent){return null;}
+        public void onCreate(){
+            super.onCreate();
+            manager=getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(new NotificationChannel(RUN,"Editor watch status",NotificationManager.IMPORTANCE_LOW));
+            manager.createNotificationChannel(new NotificationChannel(ASK,"Editor assistance",NotificationManager.IMPORTANCE_HIGH));
+            selected=getSharedPreferences("editors",0);
+            int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+            open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),flags);
+            PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,EditorWatch.class).setAction("STOP"),flags);
+            Notification n=new Notification.Builder(this,RUN).setSmallIcon(android.R.drawable.ic_menu_edit)
+                .setContentTitle("Crafter • Editor alerts on").setContentText("Watching selected editors locally")
+                .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_delete),"Stop",stop).build()).build();
+            startForeground(31,n);
+            since=System.currentTimeMillis();
+            handler=new Handler(Looper.getMainLooper());
+            handler.postDelayed(this::poll,1000);
+        }
+        public int onStartCommand(Intent i,int flags,int id){
+            if(i!=null && "STOP".equals(i.getAction()))stopSelf();
+            return START_NOT_STICKY;
+        }
+        void poll(){
+            try{
+                if(!allowed(this)||!manager.areNotificationsEnabled()){stopSelf();return;}
+                long now=System.currentTimeMillis();
+                if(getSystemService(PowerManager.class).isInteractive()){
+                    UsageEvents events=getSystemService(UsageStatsManager.class).queryEvents(Math.max(since,now-4000),now);
+                    UsageEvents.Event event=new UsageEvents.Event();
+                    String active=null;
+                    while(events!=null && events.hasNextEvent()){
+                        events.getNextEvent(event);
+                        if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED)active=event.getPackageName();
+                    }
+                    if(active!=null && !active.equals(current)){
+                        current=active;
+                        if(selected.getBoolean(active,false) && (!active.equals(prompted)||now-lastPrompt>15000)){
+                            String label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(active,0)).toString();
+                            manager.notify(32,new Notification.Builder(this,ASK).setSmallIcon(android.R.drawable.ic_menu_edit)
+                                .setContentTitle(label+" • Do you need me to assist?").setContentText("Open Crafter for voice commands")
+                                .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(30000).build());
+                            prompted=active;lastPrompt=now;
+                        }
+                    }
+                }
+                since=now;
+            }catch(SecurityException ex){stopSelf();return;}
+            catch(PackageManager.NameNotFoundException ignored){}
+            handler.postDelayed(this::poll,1250);
+        }
+        public void onDestroy(){
+            handler.removeCallbacksAndMessages(null);
+            manager.cancel(32);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+        }
+    }
+
     void discover(){
         PackageManager pm=getPackageManager();names.clear();
         Set<String> packages=new HashSet<>(Arrays.asList(known));
