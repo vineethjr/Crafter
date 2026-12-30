@@ -1,7 +1,7 @@
 package io.github.vineethjr.crafter;
 
 import android.app.*;
-import android.app.usage.*;
+
 import android.provider.Settings;
 import android.os.*;
 import android.content.*;
@@ -11,7 +11,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.*;
 import android.net.Uri;
 import android.provider.MediaStore;
-import android.speech.RecognizerIntent;
+import android.speech.*;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -67,132 +67,159 @@ public class MainActivity extends Activity {
         sc.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(0,in.getSystemWindowInsetTop(),0,in.getSystemWindowInsetBottom());return in;});
         page.setPadding(dp(18),dp(16),dp(18),dp(36));sc.addView(page);setContentView(sc);
         label(page,"crafter   /   mobile",28,accent).setTypeface(Typeface.DEFAULT_BOLD);
-        label(page,"01    YOUR FOOTAGE",12,muted);
+        label(page,"LIVE  /  INSIDE YOUR EDITOR",12,muted);
+        label(page,"Add an editor with +, then enable Live. Open your project and tap the floating C for voice controls.",15,Color.WHITE);
+        status=label(page,"Voice starts only after you tap Yes.",14,muted);
+        LinearLayout options=row(page);
+        button(options,"Enable Live",true,this::enableLive);
+        button(options,"Turn off",false,()->{
+            prefs.edit().putBoolean("live_enabled",false).apply();
+            if(LiveAssist.instance!=null){LiveAssist.instance.leave();LiveAssist.instance.disableSelf();}
+            note("Live off. Microphone stopped.");
+        });
+        CheckBox provider=new CheckBox(this);
+        provider.setText("Allow phone speech if offline speech fails");
+        provider.setChecked(prefs.getBoolean("live_provider",false));
+        provider.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("live_provider",on).apply());
+        page.addView(provider);
+        label(page,"Phone speech may send voice to your Android provider. Live uses short commands for up to 2 minutes. Drag the title to move the bot.",12,muted);
+        apps=layout(1);page.addView(apps,-1,-2);discover();
+        label(page,"OPTIONAL  /  STANDALONE STUDIO",12,muted);
         LinearLayout files=row(page);
         button(files,"Add video",true,()->pick(1));button(files,"Reference",false,()->pick(2));
         summary=label(page,"Select a video to start.",16,Color.WHITE);
-        status=label(page,"Try “trim to 10 seconds” or “match reference”.",14,muted);
         command=new EditText(this);command.setSingleLine();command.setHint("Type a command");page.addView(command,-1,-2);
         LinearLayout voice=row(page);
-        button(voice,"Speak",true,()->{
-            Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN");i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-            try{startActivityForResult(i,3);}catch(ActivityNotFoundException e){note("Speech input unavailable. Type your command.");}
-        });
+        button(voice,"Speak",true,this::speak);
         button(voice,"Run",false,()->doCommand(command.getText().toString()));
         button(voice,"Reset",false,()->doCommand("reset"));
         LinearLayout tools=row(page);
         button(tools,"Match pace",false,()->doCommand("match reference"));
         button(tools,"Export MP4",true,()->doCommand("export"));
         button(tools,"Play",false,()->play());
-        label(page,"02    YOUR EDITORS",12,muted);
-        label(page,"Tap + for sharing and optional editor alerts. Start alerts to see a notification when you open a connected app.",14,Color.WHITE);
-        LinearLayout alerts=row(page);
-        button(alerts,"Start alerts",true,this::enableAlerts);
-        button(alerts,"Stop alerts",false,()->{stopService(new Intent(this,EditorWatch.class));note("Editor alerts off.");});
-        apps=layout(1);page.addView(apps,-1,-2);discover();
         button(row(page),"Share with another app",false,()->send(null));
         label(page,"Local video processing  •  MP4 keyframe cuts\nSpeech uses your phone’s recognition provider, which may use a network. Reference audio stays out of your export.",12,muted);
     }
-    static boolean allowed(Context c){
-        AppOpsManager ops=c.getSystemService(AppOpsManager.class);
-        return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
+    SpeechRecognizer speech;
+    Handler speechHandler=new Handler(Looper.getMainLooper());
+    void releaseSpeech(){
+        speechHandler.removeCallbacksAndMessages(null);
+        SpeechRecognizer old=speech;
+        speech=null;
+        if(old!=null){old.cancel();old.destroy();}
     }
-    void enableAlerts(){
-        boolean any=false;
-        for(String pkg:names.keySet())if(prefs.getBoolean(pkg,false))any=true;
-        if(!any){note("Tap + next to at least one editor first.");return;}
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},20);return;
+    @Override protected void onStop(){
+        if(speech!=null){releaseSpeech();note("Listening stopped.");}
+        super.onStop();
+    }
+    void speak(){
+        if(speech!=null){releaseSpeech();note("Listening cancelled.");return;}
+        if(checkSelfPermission("android.permission.RECORD_AUDIO")!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},21);return;
         }
-        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){
-            note("Enable notifications in Android settings, then try again.");return;
+        boolean local=Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+        if(local)listen(true);
+        else offerSystem();
+    }
+    void offerSystem(){
+        if(!SpeechRecognizer.isRecognitionAvailable(this)){
+            note("No recognition service enabled. Check Android voice input settings or type a command.");return;
         }
-        if(!allowed(this)){
-            new AlertDialog.Builder(this).setTitle("Allow editor launch alerts?")
-                .setMessage("Usage access lets Crafter see which apps open. While alerts are on, Crafter checks recent launches locally for your selected editors. It stores no usage history. No microphone or screen access is used. Grant access only if you want this. Return and tap Start alerts again.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Usage settings",(dialog,which)->{
-                    try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:"+getPackageName())));}
-                    catch(ActivityNotFoundException e){try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(Exception ex){note("Usage settings unavailable.");}}
-                }).show();
-            return;
+        new AlertDialog.Builder(this).setTitle("Use your phone's speech service?")
+            .setMessage("On-device recognition is unavailable. Your Android speech provider may send audio online. Tap Continue, then repeat the command.")
+            .setPositiveButton("Continue",(d,w)->listen(false))
+            .setNegativeButton("Type instead",(d,w)->note("Type your command, then tap Run.")).show();
+    }
+    void listen(boolean local){
+        if(busy || isFinishing())return;
+        try{
+            final SpeechRecognizer session=local?SpeechRecognizer.createOnDeviceSpeechRecognizer(this):SpeechRecognizer.createSpeechRecognizer(this);
+            speech=session;
+            session.setRecognitionListener(new RecognitionListener(){
+                public void onReadyForSpeech(Bundle b){if(speech==session)note("Listening. Say trim to five seconds. Tap Speak again to cancel.");}
+                public void onBeginningOfSpeech(){}
+                public void onRmsChanged(float f){}
+                public void onBufferReceived(byte[] buf){}
+                public void onEndOfSpeech(){if(speech==session)note("Recognizing command...");}
+                public void onPartialResults(Bundle b){}
+                public void onEvent(int i,Bundle b){}
+                public void onError(int code){
+                    if(speech!=session)return;
+                    releaseSpeech();
+                    if(local && code!=6 && code!=7 && code!=9){offerSystem();return;}
+                    String reason;
+                    switch(code){
+                        case 1:case 2:reason="Speech network unavailable";break;
+                        case 3:reason="Microphone unavailable";break;
+                        case 6:case 7:reason="No speech recognized. Try again";break;
+                        case 8:reason="Speech service is busy";break;
+                        case 9:reason="Check microphone permission";break;
+                        case 12:case 13:reason="English speech model missing";break;
+                        default:reason="Speech service error "+code;
+                    }
+                    note(reason+". Type a command and tap Run.");
+                }
+                public void onResults(Bundle b){
+                    if(speech!=session)return;
+                    ArrayList<String> hits=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    releaseSpeech();
+                    if(hits==null||hits.isEmpty()){note("No command recognized. Tap Speak to retry.");return;}
+                    command.setText(hits.get(0));
+                    if(!busy)doCommand(hits.get(0));
+                    else note("Wait for the job to finish, then tap Run.");
+                }
+            });
+            Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN");
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,local);
+            note("Starting microphone...");
+            speechHandler.postDelayed(()->{
+                if(speech!=session)return;
+                releaseSpeech();
+                if(local)offerSystem();else note("Speech service timed out. Type a command and tap Run.");
+            },15000);
+            session.startListening(i);
+        }catch(RuntimeException ex){
+            releaseSpeech();
+            if(local)offerSystem();else note("Could not start Android speech. Type a command and tap Run.");
         }
-        startForegroundService(new Intent(this,EditorWatch.class));
-        note("Alerts started. Open a connected editor. Tap the notification to return here and choose Speak.");
+    }
+    void enableLive(){
+        boolean found=false;
+        for(String pkg:LiveAssist.EDITORS)if(names.containsKey(pkg)&&prefs.getBoolean(pkg,false))found=true;
+        if(!found){note("Tap + next to a Live editor first.");return;}
+        new AlertDialog.Builder(this).setTitle("Enable Crafter Live?")
+          .setMessage("Android Accessibility can read window content and press buttons. Crafter checks the active app and reads control labels in your selected editors to highlight and tap matching tools. No screen recording or saved transcripts. Spoken commands can change your project. Try a copy first. You can use Tools without a microphone. Turn off here or in Accessibility.")
+          .setNegativeButton("Cancel",null)
+          .setPositiveButton("Set up",(d,w)->{
+              prefs.edit().putBoolean("live_enabled",true).apply();
+              if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+                  requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},22);
+              else liveSettings();
+          }).show();
+    }
+    void liveSettings(){
+        if(LiveAssist.instance!=null){note("Live ready. Open your connected editor.");return;}
+        note("Enable Crafter Live in Android Accessibility. Then open your editor.");
+        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(ActivityNotFoundException e){note("Open Accessibility in Android Settings.");}
     }
     public void onRequestPermissionsResult(int id,String[] perms,int[] grants){
         super.onRequestPermissionsResult(id,perms,grants);
-        if(id==20 && grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED)enableAlerts();
-        else if(id==20)note("Alerts need notifications. Editing still works without them.");
-    }
-    @Override protected void onResume(){super.onResume();if(apps!=null)discover();}
-
-    public static class EditorWatch extends Service {
-        static final String RUN="crafter_watch", ASK="crafter_prompts";
-        NotificationManager manager;
-        Handler handler;
-        SharedPreferences selected;
-        long since,lastPrompt;
-        String current="",prompted="";
-        PendingIntent open;
-        public IBinder onBind(Intent intent){return null;}
-        public void onCreate(){
-            super.onCreate();
-            manager=getSystemService(NotificationManager.class);
-            manager.createNotificationChannel(new NotificationChannel(RUN,"Editor watch status",NotificationManager.IMPORTANCE_LOW));
-            manager.createNotificationChannel(new NotificationChannel(ASK,"Editor assistance",NotificationManager.IMPORTANCE_HIGH));
-            selected=getSharedPreferences("editors",0);
-            int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
-            open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),flags);
-            PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,EditorWatch.class).setAction("STOP"),flags);
-            Notification n=new Notification.Builder(this,RUN).setSmallIcon(android.R.drawable.ic_menu_edit)
-                .setContentTitle("Crafter • Editor alerts on").setContentText("Watching selected editors locally")
-                .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_delete),"Stop",stop).build()).build();
-            startForeground(31,n);
-            since=System.currentTimeMillis();
-            handler=new Handler(Looper.getMainLooper());
-            handler.postDelayed(this::poll,1000);
-        }
-        public int onStartCommand(Intent i,int flags,int id){
-            if(i!=null && "STOP".equals(i.getAction()))stopSelf();
-            return START_NOT_STICKY;
-        }
-        void poll(){
-            try{
-                if(!allowed(this)||!manager.areNotificationsEnabled()){stopSelf();return;}
-                long now=System.currentTimeMillis();
-                if(getSystemService(PowerManager.class).isInteractive()){
-                    UsageEvents events=getSystemService(UsageStatsManager.class).queryEvents(Math.max(since,now-4000),now);
-                    UsageEvents.Event event=new UsageEvents.Event();
-                    String active=null;
-                    while(events!=null && events.hasNextEvent()){
-                        events.getNextEvent(event);
-                        if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED)active=event.getPackageName();
-                    }
-                    if(active!=null && !active.equals(current)){
-                        current=active;
-                        if(selected.getBoolean(active,false) && (!active.equals(prompted)||now-lastPrompt>15000)){
-                            String label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(active,0)).toString();
-                            manager.notify(32,new Notification.Builder(this,ASK).setSmallIcon(android.R.drawable.ic_menu_edit)
-                                .setContentTitle(label+" • Do you need me to assist?").setContentText("Open Crafter for voice commands")
-                                .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(30000).build());
-                            prompted=active;lastPrompt=now;
-                        }
-                    }
-                }
-                since=now;
-            }catch(SecurityException ex){stopSelf();return;}
-            catch(PackageManager.NameNotFoundException ignored){}
-            handler.postDelayed(this::poll,1250);
-        }
-        public void onDestroy(){
-            handler.removeCallbacksAndMessages(null);
-            manager.cancel(32);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+        if(id==22){liveSettings();return;}
+        if(id==21){
+            if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED)speak();
+            else note("Microphone permission declined. Type a command and tap Run.");
+            return;
         }
     }
-
+    @Override protected void onResume(){
+        super.onResume();
+        if(apps!=null)discover();
+        if(prefs.getBoolean("live_enabled",false)&&LiveAssist.instance!=null&&!busy&&source==null)
+            note("Live ready. Open a connected editor and select your clip.");
+    }
     void discover(){
         PackageManager pm=getPackageManager();names.clear();
         Set<String> packages=new HashSet<>(Arrays.asList(known));
@@ -203,9 +230,11 @@ public class MainActivity extends Activity {
         apps.removeAllViews();
         if(names.isEmpty())label(apps,"No supported editors detected. Use the share menu below.",14,muted);
         for(String pkg:names.keySet()){
-            LinearLayout line=row(apps);label(line,names.get(pkg),15,Color.WHITE);
+            LinearLayout line=row(apps);label(line,names.get(pkg)+(LiveAssist.EDITORS.contains(pkg)?"  · Live":"  · Share only"),15,Color.WHITE);
             boolean linked=prefs.getBoolean(pkg,false);
-            if(linked)button(line,"Send",false,()->send(pkg));
+            if(linked&&getPackageManager().getLaunchIntentForPackage(pkg)!=null)
+                button(line,"Open",false,()->startActivity(getPackageManager().getLaunchIntentForPackage(pkg)));
+            if(linked&&output!=null)button(line,"Send",false,()->send(pkg));
             button(line,linked?"Added":"+",!linked,()->{prefs.edit().putBoolean(pkg,!linked).apply();discover();});
         }
     }
@@ -236,10 +265,6 @@ public class MainActivity extends Activity {
     protected void onDestroy(){worker.shutdown();super.onDestroy();}
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);if(result!=RESULT_OK||data==null)return;
-        if(code==3){
-            ArrayList<String> list=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if(list!=null&&!list.isEmpty()){command.setText(list.get(0));doCommand(list.get(0));}return;
-        }
         Uri u=data.getData();if(u==null)return;
         if(code==1||code==2)job("Reading video…",()->{
             Profile p=read(u,code==2);
@@ -275,6 +300,7 @@ public class MainActivity extends Activity {
         output=null;summary.setText(String.format(Locale.US,"%.1f s   /   %d sections   •   original resolution",limit/1e6,plan.size()));
     }
     void doCommand(String raw){
+        releaseSpeech();
         String s=raw.toLowerCase(Locale.ROOT).trim().replaceAll("[.!?]+$","");
         if(s.contains("don't")||s.contains("not ")||s.contains("cancel")){note("Skipped.");return;}
         if(s.contains("add video")){pick(1);return;}
@@ -282,7 +308,13 @@ public class MainActivity extends Activity {
         if(source==null){note("Select footage first.");return;}
         if(s.contains("reset")||s.contains("undo")){reset();note("Original footage restored.");return;}
         if(s.contains("export")||s.contains("save video")){
-            job("Saving to Movies/Crafter…",()->{Uri u=export();return ()->{output=u;note("Saved. Play to check keyframe timing before sharing.");};});return;
+            if(limit==duration && plan.size()==1 && !s.equals("export original")){
+                new AlertDialog.Builder(this).setTitle("Export full video?")
+                    .setMessage("No trim applied. To shorten it, tap Cancel and say or type trim to five seconds, then check the duration.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Export original",(d,w)->doCommand("export original")).show();
+                return;
+            }
+            job("Saving to Movies/Crafter…",()->{Uri u=export();return ()->{output=u;discover();note("Saved. Play to check keyframe timing before sharing.");};});return;
         }
         if(s.contains("play")||s.contains("preview")){play();return;}
         if(s.contains("share")){send(null);return;}

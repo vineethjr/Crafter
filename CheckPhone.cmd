@@ -21,14 +21,11 @@ if errorlevel 2 goto finish
 if errorlevel 1 goto finish
 "%ADB%" -d shell am start -W -n io.github.vineethjr.crafter/.MainActivity
 if errorlevel 1 goto finish
-echo On your phone tap + by an installed editor. Tap Start alerts.
-echo If prompted, review notification and usage access. Return and tap Start alerts again.
-echo Open the connected editor and leave it on screen for five seconds.
+echo Select an editor with + and tap Enable Live. Review permissions on your phone.
+echo Open a test project and try the floating control. Keep the editor visible.
 pause
-echo Checking the Crafter service and active prompt. If dismissed or expired, repeat the test.
-"%ADB%" -d shell dumpsys activity services io.github.vineethjr.crafter | findstr /i /c:"EditorWatch" /c:"isForeground"
-"%ADB%" -d shell cmd notification list | findstr /c:"io.github.vineethjr.crafter|32|"
-if errorlevel 1 (echo No active editor prompt found.) else (echo Crafter prompt posted. Confirm banner visibility on the phone.)
+"%ADB%" -d shell dumpsys activity service io.github.vineethjr.crafter/.LiveAssist | findstr /c:"CrafterLive mode="
+if errorlevel 1 echo No Live report available. Check whether the service is active.
 goto finish
 :unavailable
 echo No authorized USB device available. Check your cable and the phone authorization prompt.

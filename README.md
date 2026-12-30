@@ -2,41 +2,51 @@
 
 A Windows and Android video assistant for short edits. Speak or type one command at a time. This is an experimental build. Keep a copy of active compositions before using native mode.
 
-## Download the 0.3 beta
+## Downloads
 
-[Windows setup and Android APK](https://github.com/vineethjr/Crafter/releases/tag/v0.3.0)
+[Windows 0.3 setup](https://github.com/vineethjr/Crafter/releases/tag/v0.3.0) · [Android Live 0.4 preview](https://github.com/vineethjr/Crafter/releases/tag/v0.4.0)
 
 **Windows 64-bit** — Setup can offer WinGet installation of missing prerequisites. Alternatively install Python 3.11–3.13 with Tk and FFmpeg including ffprobe on PATH first. CrafterSetup.exe is unsigned. It checks for existing dependencies and offers to install missing Python packages into an isolated environment. Open Crafter from Start. Remove the shortcut and %LOCALAPPDATA%/Crafter to uninstall, including saved settings.
 
-**Android 10+** — Crafter.apk is a signed standalone Android build. There is no iOS build. Tap + next to an installed editor to add it as a sharing destination. Tap Added to disconnect. The system share menu provides additional destinations. Optional editor alerts use a visible foreground service. There is no accessibility service. Some editors accept only manual imports.
+**Android 10+** — Live is an experimental side control for editors. No iOS build. The old 0.3 launch notification has been replaced by a floating control. The independent video studio remains optional.
+
+## Try a live edit
+
+1. In Crafter tap + next to InShot or another Live editor. Added means connected. Tap Enable Live. Review the microphone and Android Accessibility permissions. Only enable Crafter Live if you are comfortable with that access. Tools can be used without a microphone.
+2. Open a **copy** of a project in your editor. Select a clip. Look for the small C near the right edge. Recognized editing tools or a labeled Video tap trigger the assistance prompt. Tap C if no prompt appears. Drag the heading to move the bot.
+3. Tap Tools to list recognizable controls, or choose Yes for voice. Wait for Listening. Speak one short English command at a time. Say “play”, “pause”, “show controls”, “undo” or “stop listening”. Speech recognition uses short repeated turns for up to two minutes. Pauses between turns are normal. Mute playback if the soundtrack triggers commands.
+4. To split, position the editor playhead inside a selected clip. Make sure Split is visible. Say “split here”. A green outline previews the matched button. Crafter rechecks its position before calling the editor’s accessibility click action. Check for two clips. “Tapped” means the click request was accepted, not that a timeline change was independently confirmed.
+5. “Open text”, “open trim”, “show overlays” and “open canvas” open the corresponding visible tools. They do not fill in text, move trim handles or choose an arbitrary asset. “Vertical” looks for a visible 9:16 option. Numeric seek, destructive actions, purchasing and publishing are unsupported in Live. Use the editor's own save and export controls.
+
+**Privacy and limitations** — Android Accessibility is powerful. Crafter checks the active app and reads visible controls in selected supported editors. It does not capture screenshots, keep an app history or write voice recordings. Temporary recognition results are used to match commands. On-device English speech is preferred. Only enable phone speech fallback if you accept that your provider may process audio online. Use Pause mic or the notification to stop. Leaving the editor ends the session. Turn off in Crafter or Android Accessibility to disable the service. No usage-access permission is needed for Live. Previous users can revoke old usage access.
+
+The Live label means the package is recognized. Editors may hide custom controls from Android Accessibility. Labels, layout, language and version matter. If a control is missing, duplicated or under the bot, move the bot or open the correct toolbar. Never assume an automatic edit succeeded.
 
 ## Automatic prompts
 
 **Windows** — Leave Crafter running. Setup offers an optional sign-in shortcut called Crafter Watch. Remove it from shell:startup to disable automatic startup. Recognized video editor processes trigger a topmost prompt when first seen in the foreground. Each process prompts once, including after Skip. Opening another project in the same process does not prompt again. Click Yes to start voice, Type instead for keyboard control, or Skip. The prompt times out after 30 seconds. In My editors, disable automatic detection to limit prompts to + connections. Use Browse for unfamiliar executables. An emulator or a browser may hide the underlying editor identity.
-
-**Android** — Add an editor with + and tap Start alerts. Allow notifications and usage access only if you want this feature. Return to Crafter and tap Start alerts again after granting usage access. The visible service checks recent app launches locally while the screen is on. It keeps no app usage log. It posts an assistance notification when a selected app opens. Tap it, then Speak. Banner visibility depends on notification channel and device settings. Stop alerts disables the watcher. It does not automatically restart after a reboot. This is not a floating overlay or an accessibility controller.
 
 | Editor | Windows | Android |
 | --- | --- | --- |
 | DaVinci Resolve | Prompt observed on a live launch. Scripting bridge unverified. | No dedicated bridge |
 | After Effects | Prompt logic tested with a fixture. Live launch failed. Composition commands experimental. | No dedicated bridge |
 | Premiere Pro | Simulated prompt. Cuts XML for manual import. | No Premiere Pro integration |
-| CapCut | Simulated prompt. Independent edit and MP4 handoff. | Package recognition, optional alerts and share |
-| VN, InShot, Alight Motion | Only simulated executable names. No native compatibility claim. | Package recognition, optional alerts and share |
+| CapCut | Simulated prompt. Independent edit and MP4 handoff. | Experimental Live controls and sharing |
+| VN, InShot, Alight Motion | Only simulated executable names. No native compatibility claim. | Experimental Live controls and sharing |
 
 Android behaviour needs device testing. No editor automatically grants access to its active timeline. **Cuts XML** or “export for Premiere” writes video-only Final Cut Pro 7 XML with original file paths. Use matching constant frame rates and verify timing in your editor. Do not publish the XML if local paths are private. Audio, effects, grading and titles require a rendered export.
 
 ## Test a USB-connected Android phone
 
-Place the release APK and CheckPhone.cmd together on Windows with Android platform tools installed. Run the script with one authorized USB phone. It checks selected installed packages, asks before installing or updating Crafter and opens it. Follow the prompts to test alerts, and confirm whether a banner was actually visible. No usage or notification permissions are granted by the script.
+Place the release APK and CheckPhone.cmd together on Windows with Android platform tools installed. Run the script with one authorized USB phone. It checks selected installed packages, asks before installing or updating Crafter and opens it. Follow the prompts to check the Live session and supported controls. No permissions are granted automatically.
 
 ## Your first reference edit
 
 1. Choose a short example video you are allowed to use. Add your own footage separately. Reference video and audio are never inserted into your project.
 2. On Windows use My editors to connect a detected application or browse for an executable. Keep Crafter open. Select Reference, Add clip and Match style. Try saying “make it like my reference”. Crafter samples the first 90 seconds at four frames per second. It estimates shot changes, matches the frame shape, applies bounded colour adjustments and scores candidate sections by exposure, movement and contrast. Multiple inputs can alter timing. Shots are kept within the available footage. Check the crop and audio before publishing.
 3. Click Preview, then Save MP4 for sharing. Save session stores one local set of edits and paths. Resume session needs the original media files. Clear timeline starts another project.
-4. Android handles one source at a time. Select Add video and Reference, tap Match pace, then Export MP4. It estimates scene changes from the first minute of the reference and spreads excerpts across the original. It preserves the original resolution and colour. It does not grade or crop. Cuts start on earlier keyframes and may fail with widely spaced keyframes or unsupported codecs. Try a standard H.264/AAC MP4. Exports appear under Movies/Crafter. Tap Play to review and Send to hand off a copy.
-5. Tap Speak on Android for each instruction. Try “keep last 5 seconds”, “trim to 10 seconds”, “match reference”, “export”, “play”, “share” and “reset”. Each new selection starts from the original clip. Android's speech provider may process voice online. No footage is uploaded by Crafter. Android sessions are temporary.
+4. The optional standalone Android studio handles one source at a time. Select Add video and Reference, tap Match pace, then Export MP4. It estimates scene changes from the first minute of the reference and spreads excerpts across the original. It preserves the original resolution and colour. It does not grade or crop. Cuts start on earlier keyframes and may fail with widely spaced keyframes or unsupported codecs. Try a standard H.264/AAC MP4. Exports appear under Movies/Crafter. Tap Play to review and Send to hand off a copy.
+5. In the standalone studio tap Speak for each instruction. Try “keep last 5 seconds”, “trim to 10 seconds”, “match reference”, “export”, “play”, “share” and “reset”. Each new selection starts from the original clip. Android's speech provider may process voice online. No footage is uploaded by Crafter. Android sessions are temporary.
 
 These are heuristic editing tools. They do not infer story meaning or control an arbitrary third-party app. Review every export. The APK has been compiled and signature-checked but needs physical-device testing. Windows tests cover local media processing and the picker. Live speech and native editor integrations still require real-world testing.
 
